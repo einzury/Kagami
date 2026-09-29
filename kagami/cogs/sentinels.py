@@ -1726,6 +1726,11 @@ class Sentinels(GroupCog, name="s"):
             await db.commit()
         await respond(interaction, f"Edited a response on suit `{suit.name}` for sentinel `{suit.sentinel_name}`")
 
+    @edit_group.command(name="modal")
+    async def edit_modal(self, interaction: Interaction):
+        assert interaction.guild is not None
+        await interaction.response.send_modal(SentinelModal(guild=interaction.guild))
+
 
     @toggle_group.command(name="suit", description="toggle an individual suit")
     # @commands.has_permissions(manage_guild=True)
@@ -1924,6 +1929,16 @@ class Sentinels(GroupCog, name="s"):
         scroller = Scroller(message, interaction.user, callback)
         await scroller.update(interaction)
 
+    @edit_group.command(name="sentinels", description="view and manage all sentinels interactively")
+    async def edit_sentinels(self, interaction: Interaction, scope: SentinelScope):
+        # TODO: create custom callback and custom scroller that adds the new buttons
+        message = await respond(interaction)
+        guild_id = interaction.guild_id if scope == SentinelScope.LOCAL else 0
+        assert guild_id is not None
+        callback = Sentinels.SentinelViewAllCallback(guild_id=guild_id)
+        scroller = Scroller(message, interaction.user, page_callback=callback)
+        await scroller.update(interaction)
+
     @view_group.command(name="suit", description="view the trigger and response associated with a suit")
     async def view_suit(self, interaction: Interaction, scope: SentinelScope, sentinel: Sentinel_Transform, suit: Suit_Transform):
         messsage = await respond(interaction, ephemeral=True)
@@ -1954,6 +1969,31 @@ class Sentinels(GroupCog, name="s"):
             body += f"\n    No Response"
         content = f"```swift\n{header}\n---\n{body}\n---\n```"
         await respond(interaction, content=content, delete_after=30)
+    
+
+class SentinelModal(discord.ui.Modal, title="Edit Sentinel"):
+    def __init__(self, guild: discord.Guild):
+        super().__init__()
+        self.guild: discord.Guild = guild
+
+    sentinel_scope: discord.ui.Label[discord.ui.LayoutView] = discord.ui.Label(
+        text="Sentinel Scope", 
+        component=discord.ui.Select(options=[
+            discord.SelectOption(label="Global", value="Global"),
+            discord.SelectOption(label="Local", value="Local")
+        ], required=True)
+    )
+    
+    # location = discord.ui.TextInput(label="Tag Location", placeholder="global/local")
+    # name = discord.ui.TextInput(label="Tag Name", placeholder="Enter the name of the tag")
+    # content = discord.ui.TextInput(label="Tag Content", placeholder="Enter the content for the tag",
+    #                                style=discord.TextStyle.paragraph, required=False)
+    # embed = discord.ui.TextInput(label="Tag Embed", placeholder="Embed as a json object\n",
+    #                              style=discord.TextStyle.paragraph, required=False)
+    
+    @override
+    async def on_submit(self, interaction: Interaction, /) -> None:
+        await respond(interaction)
 
 async def setup(bot):
     await bot.add_cog(Sentinels(bot))
