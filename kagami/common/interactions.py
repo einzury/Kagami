@@ -6,14 +6,24 @@ from discord import Embed, Attachment, File, Webhook, WebhookMessage
 from discord.ui import View
 from discord.utils import MISSING
 
-async def respond(target: Interaction | WebhookMessage, content: str=MISSING, *,
-                  embed: list[Embed]=MISSING, attachments: list[Attachment] | list[File]=MISSING, view: View=MISSING,
-                  ephemeral: bool=False, force_defer: bool=False, thinking: bool=False, send_followup: bool=False, delete_after: float=None,
-                  **kwargs) -> InteractionMessage | WebhookMessage:
+
+async def respond(
+        target: Interaction | WebhookMessage, 
+        content: str=MISSING, 
+        *,
+        embeds: list[Embed]=MISSING, 
+        attachments: list[Attachment] | list[File]=MISSING, # MISSING sentinel value is used because NONE clears the attachments
+        view: View=MISSING,
+        ephemeral: bool=False, 
+        force_defer: bool=False, 
+        thinking: bool=False, 
+        send_followup: bool=False, 
+        delete_after: float|None=None,
+        **kwargs) -> InteractionMessage | WebhookMessage:
     """
     :param target: the Interaction or Webhook object to work with
     :param content: the text content of the message
-    :param embed: list of embed to send
+    :param embeds: list of embeds to send
     :param attachments: list of attachments to send
     :param view: the view to be attached to the message
     :param ephemeral: if the message should be client side
@@ -24,92 +34,71 @@ async def respond(target: Interaction | WebhookMessage, content: str=MISSING, *,
     :param kwargs: anything not in the param list that will be passed to sub functions
     :return:
     """
-    # print(f"----------------------\nreceived response target: {target}")
-    # await asyncio.sleep(1.0)
-    # print(f"----------------------\nFinished sleeping")
+    kwargs.update({
+        "target": target,
+        "content": content,
+        "embeds": embeds,
+        "attachments": attachments,
+        "view": view,
+        "ephemeral": ephemeral,
+        "force_defer": force_defer,
+        "thinking": thinking,
+        "send_followup": send_followup,
+        "delete_after": delete_after
+    })
     if isinstance(target, Interaction):
-        # print("is interaction")
         interaction = target
         if force_defer:
             await interaction.response.defer()
             return await interaction.original_response()
-        # assert isinstance(interaction.followup, Webhook)
-        # assert isinstance(interaction.response, InteractionResponse)
-
         if send_followup:
             followup = interaction.followup
-            return await followupRespond(
-                followup,
-                content=content,
-                embed=embed,
-                attachments=attachments,
-                view=view,
-                ephemeral=ephemeral,
-                thinking=thinking,
-                delete_after=delete_after,
-                **kwargs
-            )
+            return await followupRespond(followup, **kwargs)
         else:
-            # print("before interaction respond")
-            return await interactionRespond(
-                interaction,
-                content=content,
-                embed=embed,
-                attachments=attachments,
-                view=view,
-                ephemeral=ephemeral,
-                thinking=thinking,
-                delete_after=delete_after,
-                **kwargs
-            )
+            return await interactionRespond(interaction, **kwargs)
     elif isinstance(target, WebhookMessage):
-        await followupRespond(
-            WebhookMessage,
-            embed=embed,
-            attachments=attachments,
-            view=view,
-            ephemeral=ephemeral,
-            thinking=thinking,
-            delete_after=delete_after,
-            **kwargs
-        )
+        await followupRespond(target, **kwargs)
     else:
         raise TypeError("parameter: 'target' must be of type Interaction or WebhookMessage")
 
 
 
-async def followupRespond(followup: Webhook | WebhookMessage, content: str=None, *,
-                          embed: list[Embed]=MISSING, attachments: list[Attachment] | list[File]=MISSING, view: View=MISSING,
-                          ephemeral: bool=False, thinking: bool=False, delete_after: float=None,
-                          **kwargs) -> WebhookMessage:
-    # do the same checks for this as with the interaction
-    # Check is it has already been sent and if so edit it
-
+async def followupRespond(
+        followup: Webhook | WebhookMessage, 
+        content: str|None=None, *,
+        embeds: list[Embed]=MISSING, 
+        attachments: list[Attachment] | list[File]=MISSING, 
+        view: View=MISSING,
+        ephemeral: bool=False, 
+        thinking: bool=False, 
+        delete_after: float|None=None,
+        **kwargs) -> WebhookMessage:
+    if attachments is not MISSING:
+        new_attachments = []
+        for i, attachment in enumerate(attachments):
+            if isinstance(attachment, Attachment): 
+                new_attachments.append(await attachment.to_file())
+            else: 
+                new_attachments.append(attachment)
+        attachments = new_attachments
+    kwargs.update({
+        "followup": followup,
+        "content": content,
+        "embeds": embeds,
+        "attachments": attachments,
+        "view": view,
+        "ephemeral": ephemeral,
+        "thinking": thinking,
+        "delete_after": delete_after
+    })
     if isinstance(followup, Webhook):
-        if attachments is not MISSING and isinstance(attachments[0], Attachment):
-            attachments = [await attachment.to_file() for attachment in attachments]
-
-        if not (content or embed or attachments or view):
-            content = "No Content"
-            # raise ValueError("Missing at least 1 of the following arguments: 'content, embed, attachments, view'")
-        message = await followup.send(
-            content=content,
-            embed=embed,
-            files=attachments,
-            view=view,
-            ephemeral=ephemeral,
-            **kwargs
-        )
+        if not (content or embeds or attachments or view): content = "No Content" # pyright lies, this is possible
+        message: WebhookMessage = await followup.send(**kwargs)
+        assert isinstance(message, WebhookMessage)
         if delete_after: await message.delete(delay=delete_after)
         return message
     elif isinstance(followup, WebhookMessage):
-        message = await followup.edit(
-            content=content,
-            embed=embed,
-            attachments=attachments,
-            view=view,
-            **kwargs
-        )
+        message = await followup.edit(**kwargs)
         await message.delete(delay=delete_after)
         return message
     else:
@@ -117,68 +106,48 @@ async def followupRespond(followup: Webhook | WebhookMessage, content: str=None,
 
 
 
-async def interactionRespond(interaction: Interaction, content: str=MISSING, *,
-                             embed: list[Embed]=MISSING, attachments: list[Attachment] | list[File]=MISSING, view=MISSING,
-                             ephemeral=False, thinking=False, delete_after=None,
-                             **kwargs) -> InteractionMessage:
-    # required_send_edit_params = ["content", "embed", "attachments", "view"]MISSING
-    # optional_send_params = ["ephemeral", "delete_after"]
-    # edit_parameters = ["content", "embed", "attachments", "view"]
-    # optional_edit_params = ["delete_after"]
-    # defer_parameters = ["ephemeral", "thinking"]
-    # can_send = content or embed or attachments or view
-    # can_edit = True
-    # print("inside interaction respond")
-    # print(f"interaction type: {interaction.type}")
-    # print(f"interaction command: {interaction.command.name}")
-    # print(f"interaction response: {interaction.command}")
-    # assert isinstance(interaction.response, InteractionResponse)
-    
+async def interactionRespond(
+        interaction: Interaction, 
+        content: str=MISSING, *,
+        embeds: list[Embed]=MISSING, 
+        attachments: list[Attachment] | list[File]=MISSING, 
+        view: View=MISSING,
+        ephemeral: bool=False, 
+        thinking: bool=False, 
+        delete_after: bool|None=None,
+        **kwargs) -> InteractionMessage:
     if interaction.response.is_done():
-        # print("interaction is done")
         try:
             message = await interaction.original_response()
         except (discord.HTTPException, discord.ClientException, discord.NotFound) as e:
             message = None
-            # Maybe send a followup
-            # print("Error: Could not find original response to interaction\n"
-            #       "Consider using followup after send_modal")
             raise e
-
-        if content or embed or attachments or view:
-            await message.edit(
-                content=content,
-                embed=embed,
-                attachments=attachments,
-                view=view,
-                delete_after=delete_after,
-                **kwargs
-            )
+        if content or embeds or attachments or view:
+            await message.edit(content=content, embeds=embeds, attachments=attachments, view=view, delete_after=delete_after, **kwargs)
         return message
     else:
-        # print("interaction not done")
-        if not (content or embed or attachments or view):
-            # print("no content")
+        if attachments is not MISSING:
+            new_attachments: list[File] = []
+            for i, attachment in enumerate(attachments):
+                if isinstance(attachment, Attachment): 
+                    new_attachments.append(await attachment.to_file())
+                else: 
+                    new_attachments.append(attachment)
+            attachments = new_attachments
+        if not (content or embeds or attachments or view):
             await interaction.response.defer(ephemeral=ephemeral, thinking=thinking)
-            # print("deferred")
             return await interaction.original_response()
         else:
-            # print("content")
-            if attachments is not MISSING and isinstance(attachments[0], Attachment):
-                attachments = [await attachment.to_file() for attachment in attachments]
-            await interaction.response.send_message(
-                content=content,
-                embed=embed,
-                files=attachments,
-                view=view,
-                ephemeral=ephemeral,
-                delete_after=delete_after,
-                **kwargs
-            )
+            kwargs.update({
+                "content": content,
+                "embeds": embeds,
+                "files": attachments,
+                "view": view,
+                "ephemeral": ephemeral,
+                "thinking": thinking,
+                "delete_after": delete_after
+            })
+            await interaction.response.send_message(**kwargs)
             # print("sent response")
             return await interaction.original_response()
 
-
-
-
-current_interaction = CVar[Interaction]('current_interaction', default=None)
