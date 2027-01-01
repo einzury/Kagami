@@ -106,11 +106,12 @@ class VSChat(commands.Cog):
         self.bot: Kagami = bot
         self.channel: MessageableChannel | None = None
         self.chat_relay: ChatRelay | None = None
+        self.tasks: list[asyncio.Task[Any]] = []
 
     async def cog_load(self):
         if self.chat_relay is not None: await self.chat_relay.terminate_processes()
         self.chat_relay = ChatRelay()
-        self.bot.loop.create_task(self.query_restart())
+        self.tasks.append(self.bot.loop.create_task(self.query_restart()))
 
     # @commands.Cog.listener()
     # async def on_ready(self):
@@ -139,6 +140,7 @@ class VSChat(commands.Cog):
 
     @override
     async def cog_unload(self) -> None:
+        self.cancel_tasks()
         if self.chat_relay is not None:
             await self.chat_relay.stop()
             self.chat_relay = None
@@ -175,11 +177,23 @@ class VSChat(commands.Cog):
         # await ctx.send(f"Sent: `{command}`\nGot:\n```\n{out.decode("utf-8")}```")
         # out, err = await proc.communicate(f"sudo -u vintagestory screen -r {vs_chat_screenname} -X eval 'stuff \"{command}\"\\015'\n".encode("utf-8"))
 
+    def cancel_tasks(self):
+        for task in self.tasks:
+            task.cancel()
+        self.tasks = []
+
+    async def stop_relay(self):
+        self.cancel_tasks()
+        assert self.chat_relay is not None
+        await self.chat_relay.stop()
+
+
     async def restart_relay(self, channel: MessageableChannel, send_chats=False):
         new_relay = True
         if self.chat_relay is not None:
             if self.chat_relay.is_relaying: 
-                await self.chat_relay.stop()
+                await self.stop_relay()
+                # await self.chat_relay.stop()
                 logger.info("Stopped the existing Relay")
                 if send_chats: await channel.send("`Stopped the existing Relay`")
                 new_relay = False
@@ -223,8 +237,9 @@ class VSChat(commands.Cog):
             await ctx.send("`The Relay is not Running`")
             return
         assert self.chat_relay is not None
-        await self.chat_relay.stop()
         await self.save_settings(ctx.channel.id, False)
+        await self.stop_relay()
+        # await self.chat_relay.stop()
         await ctx.send("`Stopped the Relay`")
 
     @commands.Cog.listener()
@@ -246,6 +261,7 @@ class ChatRelay:
         self.ssh_cmd: str = " ".join(cmds)
         self.relay_channel: MessageableChannel | None=None
         self.is_relaying: bool = False
+        self.tasks: list[asyncio.Task[Any]] = []
 
     async def create_proc_log_chat(self):
         log_cmd = f" \'sudo -u vintagestory tail -fn 0 {config_log_path+config_file_chat}\'"
@@ -297,15 +313,21 @@ class ChatRelay:
             await self.proc_screen.wait()
             self.proc_screen = None
 
+    def cancel_tasks(self):
+        for task in self.tasks:
+            task.cancel()
+        self.tasks = []
+
     async def start(self, bot: Kagami, channel: MessageableChannel):
         await self.create_processes()
         self.relay_channel = channel
         self.is_relaying = True
-        bot.loop.create_task(self.relay_audit())
-        bot.loop.create_task(self.relay_chat())
-        bot.loop.create_task(self.relay_main())
-
+        self.tasks.append(bot.loop.create_task(self.relay_audit()))
+        self.tasks.append(bot.loop.create_task(self.relay_chat()))
+        self.tasks.append(bot.loop.create_task(self.relay_main()))
+    
     async def stop(self):
+        self.cancel_tasks()
         await self.terminate_processes()
         self.relay_channel = None
         self.is_relaying = False
