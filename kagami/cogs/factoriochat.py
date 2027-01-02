@@ -287,13 +287,13 @@ class ChatRelay:
         assert   self.proc_log_console.stdout is not None
         reader = self.proc_log_console.stdout
 
-        p_chat  = r"^\d{4}e\d{1,2}-\d{1,2} \d{2}:\d{2}:\d{2} \[CHAT\] (?!<server>)(.*)"
+        p_chat  = r"^\d{4}-\d{1,2}-\d{1,2} \d{2}:\d{2}:\d{2} \[CHAT\] (?!<server>)(.*)"
         p_other = r"^\d{4}-\d{1,2}-\d{1,2} \d{2}:\d{2}:\d{2} \[(JOIN|LEAVE|DEATH|PROMOTE)\] (.*)"
         p_shout = r"^\d{4}-\d{1,2}-\d{1,2} \d{2}:\d{2}:\d{2} \[SHOUT\] (.*)"
         while self.is_relaying:
             line = await self.next_line(reader)
-            logger.debug(f"relay_console: {line}")
             if line is None: break
+            logger.debug(f"relay_console: {line}")
             if m:=re.match(p_chat, line):
                 await self.send_to_discord(f"{m.group(1)}")
             if m:=re.match(p_other, line):
