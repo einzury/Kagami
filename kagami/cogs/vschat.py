@@ -415,7 +415,7 @@ class ChatRelay:
         pattern = r"^\d{1,2}\.\d{1,2}\.\d{4} \d{2}:\d{2}:\d{2} \[Chat] \d \| (.*?): (.*)"
         while self.is_relaying:
             line = await self.next_line(reader)
-            if line is None: continue
+            if line is None: break
             if m:=re.match(pattern, line):
                 player = m.group(1)
                 message = m.group(2)
@@ -431,7 +431,7 @@ class ChatRelay:
         p_death    = r"^\d{1,2}\.\d{1,2}\.\d{4} \d{2}:\d{2}:\d{2} \[Audit] (.*) died. Death message: (.*)"
         while self.is_relaying:
             line = await self.next_line(reader)
-            if line is None: continue
+            if line is None: break
             # logger.debug(f"listen_to_main: {line}")
             if m:=re.match(p_join, line):
                 player = m.group(1)
@@ -454,7 +454,7 @@ class ChatRelay:
         p_announce = r"^\d{1,2}\.\d{1,2}\.\d{4} \d{2}:\d{2}:\d{2} \[Event] Console Admin announced: (.*)\."
         while self.is_relaying:
             line = await self.next_line(reader)
-            if line is None: continue
+            if line is None: break
             # logger.debug(f"listen_to_main: {line}")
             if m:=re.match(p_announce, line):
                 announcement = m.group(1)
