@@ -1,7 +1,6 @@
 import logging
 
 import asyncio
-from aiohttp import ClientSession
 from bot import Kagami
 import os
 # from dotenv import load_dotenv, find_dotenv
